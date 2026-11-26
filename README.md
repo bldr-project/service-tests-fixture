@@ -13,6 +13,7 @@ build:
 | `<member>/hello` | a pod on a small cache volume `runs`: log lines, a run count in the volume, `/out/hello.txt` |
 | `<member>/unit` | a test target with one passing case |
 | `<member>/deploy` | a deployment that does nothing (`deployment/local.wait`, 0 s) |
+| `<member>/pipeline` | the pipeline `fixture`: no triggers, one stage `it-stage` deploying `deploy` into the environment `it-stage` under the pipeline lock `it-stage`, with a stage test `smoke` that does nothing |
 
 A build of it needs the members `bldr` (the build API), `debian-trixie`
 (an image, e.g. `docker.io/library/debian:trixie-slim`) and this
