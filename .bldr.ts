@@ -16,7 +16,7 @@ import debian from "debian-trixie";
 
 const runs = new CacheVolume({ scope, name: "runs" });
 
-const pod = new ContainerImage({ member: debian })
+const pod = new ContainerImage({ member: debian, arch: "amd64" })
     .pod({ scope, resources: { cpus: 1, memory: 128 * MiB, timeoutSecs: 120 } })
     .cache(runs, "/cache")
     .run(`
