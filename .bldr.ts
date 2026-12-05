@@ -37,8 +37,9 @@
 //   fixtureOrgLock    the name of an organization lock the stage and its
 //                     test take too (default: none), which a person can hold
 //                     by hand
-//   fixtureWindow     `closed`: the stage has a time window that never opens
-//                     (default: none), which a person can override
+//   fixtureWindow     the stage's time window (default: none): `closed`, one
+//                     that never opens; `MM-DD`, one that opens on that day
+//                     every year, which a person can override until then
 //   fixtureApprove    `on`: a version that passes the stage is approved in
 //                     its environment (default: none), so a rollback there
 //                     has a version to go back to
@@ -189,15 +190,18 @@ function stageApproval(): { onSuccess?: ApprovePipelineEffect[] } {
     return { onSuccess: [new ApprovePipelineEffect({ stage: "it-stage" })] };
 }
 
-/** The stage's time windows: none, or with `fixtureWindow=closed` one that
- *  holds only on a day long past, so the stage waits for it until a person
- *  overrides it. */
+/** The stage's time windows: none; with `fixtureWindow=closed` one that
+ *  holds only on a day long past, so the stage waits for it for good; with
+ *  `fixtureWindow=<MM-DD>` one that holds on that day of every year, so a
+ *  version waits until then unless a person overrides the window. */
 function stageConditions(): { conditions?: DatesPipelineCondition[] } {
     const window = workspaceOption("fixtureWindow");
     if (window === undefined) return {};
-    if (window !== "closed")
-        throw new Error(`the option fixtureWindow is ${JSON.stringify(window)}, not closed`);
-    return { conditions: [new DatesPipelineCondition({ from: "2000-01-01", to: "2000-01-01" })] };
+    if (window === "closed")
+        return { conditions: [new DatesPipelineCondition({ from: "2000-01-01", to: "2000-01-01" })] };
+    if (/^[0-9]{2}-[0-9]{2}$/.test(window))
+        return { conditions: [new DatesPipelineCondition({ from: window, to: window })] };
+    throw new Error(`the option fixtureWindow is ${JSON.stringify(window)}, not closed or a day MM-DD`);
 }
 
 /** With `fixtureOrgLock=<name>`, the organization's lock of that name, which
