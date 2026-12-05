@@ -29,8 +29,8 @@ prints first, so a build that sets a new one runs the pod again;
 `fixtureDeploy` makes `deploy`, which the stage deploys too, and
 `fixtureSmoke` the pipeline's stage test `smoke`, pass at once (`pass`, the
 default), wait ten minutes (`wait`) or fail (`fail`); 
-`fixtureOrgLock=<name>` has the stage take the organization lock of that
-name too, which a person can hold by hand; and `fixtureWindow=closed` gives
+`fixtureOrgLock=<name>` has the stage and its test take the organization
+lock of that name too, which a person can hold by hand; and `fixtureWindow=closed` gives
 the stage a time window that never opens, which a person can override.
 
 The console's UI suite

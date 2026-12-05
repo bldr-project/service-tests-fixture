@@ -34,8 +34,9 @@
 //                     `fail` at once (its wait refuses an option it does not
 //                     know)
 //   fixtureSmoke      what the stage test `smoke` does, in the same words
-//   fixtureOrgLock    the name of an organization lock the stage takes too
-//                     (default: none), which a person can hold by hand
+//   fixtureOrgLock    the name of an organization lock the stage and its
+//                     test take too (default: none), which a person can hold
+//                     by hand
 //   fixtureWindow     `closed`: the stage has a time window that never opens
 //                     (default: none), which a person can override
 //
@@ -185,14 +186,25 @@ function stageConditions(): { conditions?: DatesPipelineCondition[] } {
     return { conditions: [new DatesPipelineCondition({ from: "2000-01-01", to: "2000-01-01" })] };
 }
 
-/** The locks the stage takes: its own, and, with `fixtureOrgLock=<name>`,
- *  the organization's lock of that name, which a person can hold by hand to
- *  make the stage wait. */
-function stageLocks(): LockUse[] {
-    const own = new Lock({ name: "it-stage", scope: "pipeline" }).exclusive();
+/** With `fixtureOrgLock=<name>`, the organization's lock of that name, which
+ *  the stage's deployment and its test both take: a person holding it by
+ *  hand makes the stage wait, and a test of one version that runs holding it
+ *  makes the next version's deployment wait. */
+function orgLock(): LockUse[] {
     const org = workspaceOption("fixtureOrgLock");
-    if (org === undefined) return [own];
-    return [own, new Lock({ name: wordOption("fixtureOrgLock", org), scope: "organization" }).exclusive()];
+    if (org === undefined) return [];
+    return [new Lock({ name: wordOption("fixtureOrgLock", org), scope: "organization" }).exclusive()];
+}
+
+/** The locks the stage test takes: the organization's lock, if any. */
+function smokeLocks(): { locks?: LockUse[] } {
+    const locks = orgLock();
+    return locks.length === 0 ? {} : { locks };
+}
+
+/** The locks the stage takes: its own, and the organization's lock. */
+function stageLocks(): LockUse[] {
+    return [new Lock({ name: "it-stage", scope: "pipeline" }).exclusive(), ...orgLock()];
 }
 
 scope.addRunnable(
@@ -217,7 +229,7 @@ scope.addPipelineTarget(
                     name: "it-stage",
                     environment: "it-stage",
                     deployment: deploy,
-                    tests: new StageTest({ name: "smoke", deployment: noOp("fixtureSmoke") }),
+                    tests: new StageTest({ name: "smoke", deployment: noOp("fixtureSmoke"), ...smokeLocks() }),
                     locks: stageLocks(),
                     ...stageConditions(),
                 }),
