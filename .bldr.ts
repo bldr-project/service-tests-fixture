@@ -29,12 +29,16 @@
 //                     `hello`): another word gives another output
 //   fixtureSlowRun    a word `slow` prints first (default `0`): another word
 //                     is another step, which runs instead of being reused
-//   fixtureSmoke      what the stage test `smoke` does: `pass` (the
+//   fixtureDeploy     what `deploy`, the stage's deployment, does: `pass` (the
 //                     default) at once, `wait` ten minutes before it passes,
 //                     `fail` at once (its wait refuses an option it does not
 //                     know)
-//   fixtureOrgLock    the name of an organization lock the stage takes too
-//                     (default: none), which a person can hold by hand
+//   fixtureSmoke      what the stage test `smoke` does, in the same words
+//   fixtureOrgLock    the name of an organization lock the stage and its
+//                     test take too (default: none), which a person can hold
+//                     by hand
+//   fixtureWindow     `closed`: the stage has a time window that never opens
+//                     (default: none), which a person can override
 //
 // The build needs the members `bldr` (the build API), `debian-trixie` (an
 // image) and this repository.
@@ -43,6 +47,7 @@ import {
     CacheVolume,
     ContainerImage,
     Coverage,
+    DatesPipelineCondition,
     Deployment,
     FlowSequence,
     Lock,
@@ -139,41 +144,67 @@ const slow = image
         echo "fixture: slow done"
     `);
 scope.addOutputDirectory("slow", slow.capture({ path: "/out" }));
-const deploy = new Deployment({ function: "deployment/local.wait/v0.0.0", options: { seconds: 0 } });
-scope.addDeployment("deploy", deploy);
+/** How long a step waits in `wait` mode: long enough to be seen running,
+ *  aborted or cancelled by hand. */
+const WAIT_SECS = 600;
 
-/** How long `smoke` waits with `fixtureSmoke=wait`: long enough to be
- *  seen running and stopped by hand. */
-const SMOKE_WAIT_SECS = 600;
-
-/** The stage test `smoke`: the no-op; with `fixtureSmoke=wait` a wait of
- *  {@link SMOKE_WAIT_SECS}; with `fixtureSmoke=fail` the wait given an
- *  option it does not know, which it refuses before it starts, naming the
- *  option. */
-function smokeTest(): Deployment {
-    const smoke = workspaceOption("fixtureSmoke") ?? "pass";
+/**
+ * A deployment that does nothing, as the option `option` says: `pass` (the
+ * default) at once; `wait` after {@link WAIT_SECS}; `fail` at once, the wait
+ * given an option it does not know, which it refuses before it starts,
+ * naming the option (no deployment function fails without running
+ * something, and the fixture runs nothing).
+ */
+function noOp(option: string): Deployment {
+    const mode = workspaceOption(option) ?? "pass";
     const wait = (options: Record<string, unknown>) =>
         new Deployment({ function: "deployment/local.wait/v0.0.0", options });
-    switch (smoke) {
+    switch (mode) {
         case "pass":
-            return deploy;
+            return wait({ seconds: 0 });
         case "wait":
-            return wait({ seconds: SMOKE_WAIT_SECS });
+            return wait({ seconds: WAIT_SECS });
         case "fail":
-            return wait({ seconds: 0, fixtureSmokeFails: true });
+            return wait({ seconds: 0, [`${option}Fails`]: true });
         default:
-            throw new Error(`the option fixtureSmoke is ${JSON.stringify(smoke)}, not pass, wait or fail`);
+            throw new Error(`the option ${option} is ${JSON.stringify(mode)}, not pass, wait or fail`);
     }
 }
 
-/** The locks the stage takes: its own, and, with `fixtureOrgLock=<name>`,
- *  the organization's lock of that name, which a person can hold by hand to
- *  make the stage wait. */
-function stageLocks(): LockUse[] {
-    const own = new Lock({ name: "it-stage", scope: "pipeline" }).exclusive();
+/** `deploy`, and what the stage deploys (`fixtureDeploy`). */
+const deploy = noOp("fixtureDeploy");
+scope.addDeployment("deploy", deploy);
+
+/** The stage's time windows: none, or with `fixtureWindow=closed` one that
+ *  holds only on a day long past, so the stage waits for it until a person
+ *  overrides it. */
+function stageConditions(): { conditions?: DatesPipelineCondition[] } {
+    const window = workspaceOption("fixtureWindow");
+    if (window === undefined) return {};
+    if (window !== "closed")
+        throw new Error(`the option fixtureWindow is ${JSON.stringify(window)}, not closed`);
+    return { conditions: [new DatesPipelineCondition({ from: "2000-01-01", to: "2000-01-01" })] };
+}
+
+/** With `fixtureOrgLock=<name>`, the organization's lock of that name, which
+ *  the stage's deployment and its test both take: a person holding it by
+ *  hand makes the stage wait, and a test of one version that runs holding it
+ *  makes the next version's deployment wait. */
+function orgLock(): LockUse[] {
     const org = workspaceOption("fixtureOrgLock");
-    if (org === undefined) return [own];
-    return [own, new Lock({ name: wordOption("fixtureOrgLock", org), scope: "organization" }).exclusive()];
+    if (org === undefined) return [];
+    return [new Lock({ name: wordOption("fixtureOrgLock", org), scope: "organization" }).exclusive()];
+}
+
+/** The locks the stage test takes: the organization's lock, if any. */
+function smokeLocks(): { locks?: LockUse[] } {
+    const locks = orgLock();
+    return locks.length === 0 ? {} : { locks };
+}
+
+/** The locks the stage takes: its own, and the organization's lock. */
+function stageLocks(): LockUse[] {
+    return [new Lock({ name: "it-stage", scope: "pipeline" }).exclusive(), ...orgLock()];
 }
 
 scope.addRunnable(
@@ -198,8 +229,9 @@ scope.addPipelineTarget(
                     name: "it-stage",
                     environment: "it-stage",
                     deployment: deploy,
-                    tests: new StageTest({ name: "smoke", deployment: smokeTest() }),
+                    tests: new StageTest({ name: "smoke", deployment: noOp("fixtureSmoke"), ...smokeLocks() }),
                     locks: stageLocks(),
+                    ...stageConditions(),
                 }),
             ],
         }),
