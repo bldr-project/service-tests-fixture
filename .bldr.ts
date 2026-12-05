@@ -39,11 +39,15 @@
 //                     by hand
 //   fixtureWindow     `closed`: the stage has a time window that never opens
 //                     (default: none), which a person can override
+//   fixtureApprove    `on`: a version that passes the stage is approved in
+//                     its environment (default: none), so a rollback there
+//                     has a version to go back to
 //
 // The build needs the members `bldr` (the build API), `debian-trixie` (an
 // image) and this repository.
 
 import {
+    ApprovePipelineEffect,
     CacheVolume,
     ContainerImage,
     Coverage,
@@ -175,6 +179,16 @@ function noOp(option: string): Deployment {
 const deploy = noOp("fixtureDeploy");
 scope.addDeployment("deploy", deploy);
 
+/** What the stage passing sets off: nothing, or with `fixtureApprove=on`
+ *  the approval of its version in its environment, which a rollback there
+ *  goes back to by default. */
+function stageApproval(): { onSuccess?: ApprovePipelineEffect[] } {
+    const approve = workspaceOption("fixtureApprove");
+    if (approve === undefined) return {};
+    if (approve !== "on") throw new Error(`the option fixtureApprove is ${JSON.stringify(approve)}, not on`);
+    return { onSuccess: [new ApprovePipelineEffect({ stage: "it-stage" })] };
+}
+
 /** The stage's time windows: none, or with `fixtureWindow=closed` one that
  *  holds only on a day long past, so the stage waits for it until a person
  *  overrides it. */
@@ -232,6 +246,7 @@ scope.addPipelineTarget(
                     tests: new StageTest({ name: "smoke", deployment: noOp("fixtureSmoke"), ...smokeLocks() }),
                     locks: stageLocks(),
                     ...stageConditions(),
+                    ...stageApproval(),
                 }),
             ],
         }),
