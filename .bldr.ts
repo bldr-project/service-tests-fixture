@@ -36,6 +36,8 @@
 //   fixtureSmoke      what the stage test `smoke` does, in the same words
 //   fixtureOrgLock    the name of an organization lock the stage takes too
 //                     (default: none), which a person can hold by hand
+//   fixtureWindow     `closed`: the stage has a time window that never opens
+//                     (default: none), which a person can override
 //
 // The build needs the members `bldr` (the build API), `debian-trixie` (an
 // image) and this repository.
@@ -44,6 +46,7 @@ import {
     CacheVolume,
     ContainerImage,
     Coverage,
+    DatesPipelineCondition,
     Deployment,
     FlowSequence,
     Lock,
@@ -171,6 +174,17 @@ function noOp(option: string): Deployment {
 const deploy = noOp("fixtureDeploy");
 scope.addDeployment("deploy", deploy);
 
+/** The stage's time windows: none, or with `fixtureWindow=closed` one that
+ *  holds only on a day long past, so the stage waits for it until a person
+ *  overrides it. */
+function stageConditions(): { conditions?: DatesPipelineCondition[] } {
+    const window = workspaceOption("fixtureWindow");
+    if (window === undefined) return {};
+    if (window !== "closed")
+        throw new Error(`the option fixtureWindow is ${JSON.stringify(window)}, not closed`);
+    return { conditions: [new DatesPipelineCondition({ from: "2000-01-01", to: "2000-01-01" })] };
+}
+
 /** The locks the stage takes: its own, and, with `fixtureOrgLock=<name>`,
  *  the organization's lock of that name, which a person can hold by hand to
  *  make the stage wait. */
@@ -205,6 +219,7 @@ scope.addPipelineTarget(
                     deployment: deploy,
                     tests: new StageTest({ name: "smoke", deployment: noOp("fixtureSmoke") }),
                     locks: stageLocks(),
+                    ...stageConditions(),
                 }),
             ],
         }),
