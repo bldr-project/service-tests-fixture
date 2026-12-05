@@ -13,6 +13,9 @@
 //                     running when somebody looks, with a log longer than
 //                     a window. No other target needs it.
 //   <member>/deploy   a deployment that does nothing (`local.wait`, 0 s)
+//   <member>/serve    a runnable: one service that writes a line every five
+//                     seconds, with no port and no network, for an
+//                     environment to keep running
 //   <member>/pipeline the pipeline `fixture`: no triggers, one stage `it-stage`
 //                     deploying `deploy` into the environment `it-stage`,
 //                     under the pipeline lock `it-stage`, with one stage
@@ -26,6 +29,12 @@
 //                     `hello`): another word gives another output
 //   fixtureSlowRun    a word `slow` prints first (default `0`): another word
 //                     is another step, which runs instead of being reused
+//   fixtureSmoke      what the stage test `smoke` does: `pass` (the
+//                     default) at once, `wait` ten minutes before it passes,
+//                     `fail` at once (its wait refuses an option it does not
+//                     know)
+//   fixtureOrgLock    the name of an organization lock the stage takes too
+//                     (default: none), which a person can hold by hand
 //
 // The build needs the members `bldr` (the build API), `debian-trixie` (an
 // image) and this repository.
@@ -37,9 +46,11 @@ import {
     Deployment,
     FlowSequence,
     Lock,
+    type LockUse,
     MiB,
     Pipeline,
     Report,
+    Runnable,
     Stage,
     StageTest,
     workspaceOption,
@@ -131,7 +142,52 @@ scope.addOutputDirectory("slow", slow.capture({ path: "/out" }));
 const deploy = new Deployment({ function: "deployment/local.wait/v0.0.0", options: { seconds: 0 } });
 scope.addDeployment("deploy", deploy);
 
-const stageLock = new Lock({ name: "it-stage", scope: "pipeline" });
+/** How long `smoke` waits with `fixtureSmoke=wait`: long enough to be
+ *  seen running and stopped by hand. */
+const SMOKE_WAIT_SECS = 600;
+
+/** The stage test `smoke`: the no-op; with `fixtureSmoke=wait` a wait of
+ *  {@link SMOKE_WAIT_SECS}; with `fixtureSmoke=fail` the wait given an
+ *  option it does not know, which it refuses before it starts, naming the
+ *  option. */
+function smokeTest(): Deployment {
+    const smoke = workspaceOption("fixtureSmoke") ?? "pass";
+    const wait = (options: Record<string, unknown>) =>
+        new Deployment({ function: "deployment/local.wait/v0.0.0", options });
+    switch (smoke) {
+        case "pass":
+            return deploy;
+        case "wait":
+            return wait({ seconds: SMOKE_WAIT_SECS });
+        case "fail":
+            return wait({ seconds: 0, fixtureSmokeFails: true });
+        default:
+            throw new Error(`the option fixtureSmoke is ${JSON.stringify(smoke)}, not pass, wait or fail`);
+    }
+}
+
+/** The locks the stage takes: its own, and, with `fixtureOrgLock=<name>`,
+ *  the organization's lock of that name, which a person can hold by hand to
+ *  make the stage wait. */
+function stageLocks(): LockUse[] {
+    const own = new Lock({ name: "it-stage", scope: "pipeline" }).exclusive();
+    const org = workspaceOption("fixtureOrgLock");
+    if (org === undefined) return [own];
+    return [own, new Lock({ name: wordOption("fixtureOrgLock", org), scope: "organization" }).exclusive()];
+}
+
+scope.addRunnable(
+    "serve",
+    new Runnable({
+        services: {
+            serve: {
+                image,
+                command: ["sh", "-c", "while :; do echo 'fixture: serving'; sleep 5; done"],
+            },
+        },
+    }),
+);
+
 scope.addPipelineTarget(
     "pipeline",
     new Pipeline({
@@ -142,8 +198,8 @@ scope.addPipelineTarget(
                     name: "it-stage",
                     environment: "it-stage",
                     deployment: deploy,
-                    tests: new StageTest({ name: "smoke", deployment: deploy }),
-                    locks: [stageLock.exclusive()],
+                    tests: new StageTest({ name: "smoke", deployment: smokeTest() }),
+                    locks: stageLocks(),
                 }),
             ],
         }),
