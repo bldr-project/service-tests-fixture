@@ -23,10 +23,13 @@ A build of it needs the members `bldr` (the build API), `debian-trixie`
 repository. The suite's `src/fixtures/sources.ts` says which members a run
 builds with.
 
-Three workspace options make one build differ from another: `fixtureGreeting`
-is what `hello` writes to `/out/hello.txt`, `fixtureSlowRun` is a word
-`slow` prints first, so a build that sets a new one runs the pod again, and
-`fixtureSmoke=fail` makes the pipeline's stage test `smoke` fail.
+Workspace options make one build differ from another: `fixtureGreeting` is
+what `hello` writes to `/out/hello.txt`; `fixtureSlowRun` is a word `slow`
+prints first, so a build that sets a new one runs the pod again;
+`fixtureSmoke` makes the pipeline's stage test `smoke` pass at once (`pass`,
+the default), wait ten minutes (`wait`) or fail (`fail`); and
+`fixtureOrgLock=<name>` has the stage take the organization lock of that
+name too, which a person can hold by hand.
 
 The console's UI suite
 ([service-ui-tests](https://github.com/bldr-project/service-ui-tests))
