@@ -26,8 +26,9 @@ builds with.
 Workspace options make one build differ from another: `fixtureGreeting` is
 what `hello` writes to `/out/hello.txt`; `fixtureSlowRun` is a word `slow`
 prints first, so a build that sets a new one runs the pod again;
-`fixtureSmoke` makes the pipeline's stage test `smoke` pass at once (`pass`,
-the default), wait ten minutes (`wait`) or fail (`fail`); and
+`fixtureDeploy` makes `deploy`, which the stage deploys too, and
+`fixtureSmoke` the pipeline's stage test `smoke`, pass at once (`pass`, the
+default), wait ten minutes (`wait`) or fail (`fail`); and
 `fixtureOrgLock=<name>` has the stage take the organization lock of that
 name too, which a person can hold by hand.
 

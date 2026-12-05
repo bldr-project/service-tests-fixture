@@ -29,10 +29,11 @@
 //                     `hello`): another word gives another output
 //   fixtureSlowRun    a word `slow` prints first (default `0`): another word
 //                     is another step, which runs instead of being reused
-//   fixtureSmoke      what the stage test `smoke` does: `pass` (the
+//   fixtureDeploy     what `deploy`, the stage's deployment, does: `pass` (the
 //                     default) at once, `wait` ten minutes before it passes,
 //                     `fail` at once (its wait refuses an option it does not
 //                     know)
+//   fixtureSmoke      what the stage test `smoke` does, in the same words
 //   fixtureOrgLock    the name of an organization lock the stage takes too
 //                     (default: none), which a person can hold by hand
 //
@@ -139,32 +140,36 @@ const slow = image
         echo "fixture: slow done"
     `);
 scope.addOutputDirectory("slow", slow.capture({ path: "/out" }));
-const deploy = new Deployment({ function: "deployment/local.wait/v0.0.0", options: { seconds: 0 } });
-scope.addDeployment("deploy", deploy);
+/** How long a step waits in `wait` mode: long enough to be seen running,
+ *  aborted or cancelled by hand. */
+const WAIT_SECS = 600;
 
-/** How long `smoke` waits with `fixtureSmoke=wait`: long enough to be
- *  seen running and stopped by hand. */
-const SMOKE_WAIT_SECS = 600;
-
-/** The stage test `smoke`: the no-op; with `fixtureSmoke=wait` a wait of
- *  {@link SMOKE_WAIT_SECS}; with `fixtureSmoke=fail` the wait given an
- *  option it does not know, which it refuses before it starts, naming the
- *  option. */
-function smokeTest(): Deployment {
-    const smoke = workspaceOption("fixtureSmoke") ?? "pass";
+/**
+ * A deployment that does nothing, as the option `option` says: `pass` (the
+ * default) at once; `wait` after {@link WAIT_SECS}; `fail` at once, the wait
+ * given an option it does not know, which it refuses before it starts,
+ * naming the option (no deployment function fails without running
+ * something, and the fixture runs nothing).
+ */
+function noOp(option: string): Deployment {
+    const mode = workspaceOption(option) ?? "pass";
     const wait = (options: Record<string, unknown>) =>
         new Deployment({ function: "deployment/local.wait/v0.0.0", options });
-    switch (smoke) {
+    switch (mode) {
         case "pass":
-            return deploy;
+            return wait({ seconds: 0 });
         case "wait":
-            return wait({ seconds: SMOKE_WAIT_SECS });
+            return wait({ seconds: WAIT_SECS });
         case "fail":
-            return wait({ seconds: 0, fixtureSmokeFails: true });
+            return wait({ seconds: 0, [`${option}Fails`]: true });
         default:
-            throw new Error(`the option fixtureSmoke is ${JSON.stringify(smoke)}, not pass, wait or fail`);
+            throw new Error(`the option ${option} is ${JSON.stringify(mode)}, not pass, wait or fail`);
     }
 }
+
+/** `deploy`, and what the stage deploys (`fixtureDeploy`). */
+const deploy = noOp("fixtureDeploy");
+scope.addDeployment("deploy", deploy);
 
 /** The locks the stage takes: its own, and, with `fixtureOrgLock=<name>`,
  *  the organization's lock of that name, which a person can hold by hand to
@@ -198,7 +203,7 @@ scope.addPipelineTarget(
                     name: "it-stage",
                     environment: "it-stage",
                     deployment: deploy,
-                    tests: new StageTest({ name: "smoke", deployment: smokeTest() }),
+                    tests: new StageTest({ name: "smoke", deployment: noOp("fixtureSmoke") }),
                     locks: stageLocks(),
                 }),
             ],
