@@ -6,11 +6,26 @@
 //   <member>/hello    one pod on a small cache volume: it writes log lines,
 //                     counts its runs in the volume and leaves `/out`
 //   <member>/unit     a test target with one passing case
+//   <member>/coverage a coverage report of one file, three of its four
+//                     lines covered
+//   <member>/slow     one pod that writes 200 log lines at once and then
+//                     one a second for two minutes: a step that is still
+//                     running when somebody looks, with a log longer than
+//                     a window. No other target needs it.
 //   <member>/deploy   a deployment that does nothing (`local.wait`, 0 s)
 //   <member>/pipeline the pipeline `fixture`: no triggers, one stage `it-stage`
 //                     deploying `deploy` into the environment `it-stage`,
 //                     under the pipeline lock `it-stage`, with one stage
 //                     test `smoke` that does nothing either
+//
+//
+// Two workspace options make one build differ from another, each a word of
+// lower-case letters, digits and dashes:
+//
+//   fixtureGreeting   what `hello` writes to `/out/hello.txt` (default
+//                     `hello`): another word gives another output
+//   fixtureSlowRun    a word `slow` prints first (default `0`): another word
+//                     is another step, which runs instead of being reused
 //
 // The build needs the members `bldr` (the build API), `debian-trixie` (an
 // image) and this repository.
@@ -18,6 +33,7 @@
 import {
     CacheVolume,
     ContainerImage,
+    Coverage,
     Deployment,
     FlowSequence,
     Lock,
@@ -26,12 +42,25 @@ import {
     Report,
     Stage,
     StageTest,
+    workspaceOption,
 } from "bldr";
 import debian from "debian-trixie";
 
-const runs = new CacheVolume({ scope, name: "runs" });
+/** The option `name` as a word safe in a script, `fallback` when unset. */
+function wordOption(name: string, fallback: string): string {
+    const word = workspaceOption(name) ?? fallback;
+    if (!/^[a-z0-9-]{1,40}$/.test(word))
+        throw new Error(`the option ${name} is ${JSON.stringify(word)}, not a word of a-z, 0-9 and -`);
+    return word;
+}
 
-const pod = new ContainerImage({ member: debian, arch: "amd64" })
+/** Where the coverage report says the fixture's source is. */
+const COVERED_ROOT = "/src";
+
+const runs = new CacheVolume({ scope, name: "runs" });
+const image = new ContainerImage({ member: debian, arch: "amd64" });
+
+const pod = image
     .pod({ scope, resources: { cpus: 1, memory: 128 * MiB, timeoutSecs: 120 } })
     .cache(runs, "/cache")
     .run(`
@@ -41,7 +70,22 @@ const pod = new ContainerImage({ member: debian, arch: "amd64" })
         echo "$n" > /cache/runs
         echo "fixture: run $n on this cache volume"
         mkdir -p /out
-        echo hello > /out/hello.txt
+        echo ${wordOption("fixtureGreeting", "hello")} > /out/hello.txt
+        cat > /out/lcov.info <<'LCOV'
+TN:
+SF:${COVERED_ROOT}/.bldr.ts
+FN:1,fixture
+FNDA:1,fixture
+FNF:1
+FNH:1
+DA:1,1
+DA:2,1
+DA:3,0
+DA:4,1
+LF:4
+LH:3
+end_of_record
+LCOV
         cat > /out/results.json <<'JSON'
 {"testResults":[{"name":"fixture","status":"passed","assertionResults":[{"title":"the fixture passes","fullName":"the fixture passes","ancestorTitles":[],"status":"passed"}]}]}
 JSON
@@ -52,6 +96,38 @@ const out = pod.capture({ path: "/out" });
 
 scope.addOutputDirectory("hello", out);
 scope.addTest("unit", new Report({ scope, source: out, format: "jest", paths: "results.json" }));
+scope.addCoverage(
+    "coverage",
+    new Coverage({
+        scope,
+        source: out,
+        format: "lcov",
+        paths: "lcov.info",
+        mappings: [{ prefix: COVERED_ROOT, member: member.name }],
+    }),
+);
+
+/** How many lines `slow` writes at once, and how many more, one a second. */
+const SLOW_BURST_LINES = 200;
+const SLOW_PACED_LINES = 120;
+
+const slow = image
+    .pod({ scope, resources: { cpus: 1, memory: 128 * MiB, timeoutSecs: 2 * SLOW_PACED_LINES + 60 } })
+    .run(`
+        set -eu
+        echo "fixture: slow run ${wordOption("fixtureSlowRun", "0")}"
+        i=1
+        while [ $i -le ${SLOW_BURST_LINES} ]; do echo "fixture: line $i"; i=$((i+1)); done
+        while [ $i -le ${SLOW_BURST_LINES + SLOW_PACED_LINES} ]; do
+            sleep 1
+            echo "fixture: line $i"
+            i=$((i+1))
+        done
+        mkdir -p /out
+        echo slow > /out/slow.txt
+        echo "fixture: slow done"
+    `);
+scope.addOutputDirectory("slow", slow.capture({ path: "/out" }));
 const deploy = new Deployment({ function: "deployment/local.wait/v0.0.0", options: { seconds: 0 } });
 scope.addDeployment("deploy", deploy);
 
