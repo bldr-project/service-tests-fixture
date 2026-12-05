@@ -30,8 +30,9 @@ prints first, so a build that sets a new one runs the pod again;
 `fixtureSmoke` the pipeline's stage test `smoke`, pass at once (`pass`, the
 default), wait ten minutes (`wait`) or fail (`fail`); 
 `fixtureOrgLock=<name>` has the stage and its test take the organization
-lock of that name too, which a person can hold by hand; and `fixtureWindow=closed` gives
-the stage a time window that never opens, which a person can override; and
+lock of that name too, which a person can hold by hand; and `fixtureWindow` gives the stage a
+time window: `closed` never opens, and a day `MM-DD` opens on that day every
+year, which a person can override until then; and
 `fixtureApprove=on` approves a version that passes the stage, so a rollback
 there has a version to go back to.
 
