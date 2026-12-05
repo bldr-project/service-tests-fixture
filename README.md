@@ -31,7 +31,9 @@ prints first, so a build that sets a new one runs the pod again;
 default), wait ten minutes (`wait`) or fail (`fail`); 
 `fixtureOrgLock=<name>` has the stage and its test take the organization
 lock of that name too, which a person can hold by hand; and `fixtureWindow=closed` gives
-the stage a time window that never opens, which a person can override.
+the stage a time window that never opens, which a person can override; and
+`fixtureApprove=on` approves a version that passes the stage, so a rollback
+there has a version to go back to.
 
 The console's UI suite
 ([service-ui-tests](https://github.com/bldr-project/service-ui-tests))
