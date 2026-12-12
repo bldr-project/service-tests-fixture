@@ -81,8 +81,15 @@ const COVERED_ROOT = "/src";
 const runs = new CacheVolume({ scope, name: "runs" });
 const image = new ContainerImage({ member: debian, arch: "amd64" });
 
+/** What each of the fixture's pods declares: within a build node's
+ *  per-execution grant (half a core and 256 MiB), so the node's resource
+ *  gate puts it in its small lane, which never waits behind a large pod
+ *  queued for memory. Above it, the pods of a run that tests a running step
+ *  wait behind any multi-GiB pod on the node. */
+const SMALL_POD = { cpus: 0.5, memory: 128 * MiB };
+
 const pod = image
-    .pod({ scope, resources: { cpus: 1, memory: 128 * MiB, timeoutSecs: 120 } })
+    .pod({ scope, resources: { ...SMALL_POD, timeoutSecs: 120 } })
     .cache(runs, "/cache")
     .run(`
         set -eu
@@ -133,7 +140,7 @@ const SLOW_BURST_LINES = 200;
 const SLOW_PACED_LINES = 120;
 
 const slow = image
-    .pod({ scope, resources: { cpus: 1, memory: 128 * MiB, timeoutSecs: 2 * SLOW_PACED_LINES + 60 } })
+    .pod({ scope, resources: { ...SMALL_POD, timeoutSecs: 2 * SLOW_PACED_LINES + 60 } })
     .run(`
         set -eu
         echo "fixture: slow run ${wordOption("fixtureSlowRun", "0")}"
