@@ -54,6 +54,7 @@ import {
     Coverage,
     DatesPipelineCondition,
     Deployment,
+    Duration,
     FlowSequence,
     Lock,
     type LockUse,
@@ -89,7 +90,7 @@ const image = new ContainerImage({ member: debian, arch: "amd64" });
 const SMALL_POD = { cpus: 0.5, memory: 128 * MiB };
 
 const pod = image
-    .pod({ scope, resources: { ...SMALL_POD, timeoutSecs: 120 } })
+    .pod({ scope, resources: { ...SMALL_POD, timeout: Duration.minutes(2) } })
     .cache(runs, "/cache")
     .run(`
         set -eu
@@ -140,7 +141,7 @@ const SLOW_BURST_LINES = 200;
 const SLOW_PACED_LINES = 120;
 
 const slow = image
-    .pod({ scope, resources: { ...SMALL_POD, timeoutSecs: 2 * SLOW_PACED_LINES + 60 } })
+    .pod({ scope, resources: { ...SMALL_POD, timeout: Duration.seconds(2 * SLOW_PACED_LINES + 60) } })
     .run(`
         set -eu
         echo "fixture: slow run ${wordOption("fixtureSlowRun", "0")}"
